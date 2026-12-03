@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <limits>
+#include <locale>
 #include <string>
 
 namespace {
@@ -46,6 +47,25 @@ void encodes_non_finite_measurements_as_json_null() {
     const auto json = humtrace::serialize_report_json(report);
     require(json.find("\"level_dbfs\": null") != std::string::npos,
             "negative infinity is represented with valid JSON null");
+}
+
+void numeric_json_is_independent_of_the_process_locale() {
+    struct CommaDecimal : std::numpunct<char> {
+        char do_decimal_point() const override { return ','; }
+        char do_thousands_sep() const override { return '.'; }
+        std::string do_grouping() const override { return "\3"; }
+    };
+    const auto original = std::locale();
+    std::locale::global(std::locale(original, new CommaDecimal));
+    humtrace::AnalysisReport report;
+    report.sample_rate_hz = 48000;
+    report.duration_seconds = 1.5;
+    const auto json = humtrace::serialize_report_json(report);
+    std::locale::global(original);
+    require(json.find("\"sample_rate_hz\": 48000") != std::string::npos,
+            "JSON integers never use locale digit grouping");
+    require(json.find("\"duration_seconds\": 1.5") != std::string::npos,
+            "JSON fractional numbers always use a decimal point");
 }
 void serializes_tracks_with_measurements_and_null_undefined_drift_rate() {
     humtrace::AnalysisReport report;
@@ -121,6 +141,7 @@ void psd_is_null_when_not_computed_and_serialized_when_present() {
 int main() {
     emits_versioned_report_with_escaped_path_and_measurements();
     encodes_non_finite_measurements_as_json_null();
+    numeric_json_is_independent_of_the_process_locale();
     serializes_tracks_with_measurements_and_null_undefined_drift_rate();
     psd_is_null_when_not_computed_and_serialized_when_present();
     std::cout << "All report tests passed.\n";

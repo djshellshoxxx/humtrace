@@ -27,3 +27,10 @@ Run `make test`; `tests/test_wav.cpp` builds in-memory WAV fixtures to verify 16
 ## Reuse candidates
 
 Potentially useful in test tools and small offline audio utilities. Do not treat this reader as a hardened general-purpose decoder until extensible formats, resource limits, fuzzing, and broader malformed-file coverage are implemented.
+## Resource and format ambiguity policy
+
+The reader rejects duplicate `fmt ` chunks instead of allowing later metadata to
+reinterpret sample data. It permits at most 1,000,000 total chunks, including
+format, data and unknown chunks, to bound scan work and retained data-chunk metadata.
+Empty and multiple data chunks remain supported in their original order. Odd-size
+chunk padding and complete trailing chunk headers are still required.

@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <iomanip>
+#include <locale>
 #include <sstream>
 
 namespace humtrace {
@@ -144,6 +145,7 @@ void write_psd_summary(std::ostream& output, const PsdSummary& summary) {
 
 std::string serialize_report_json(const AnalysisReport& report) {
     std::ostringstream output;
+    output.imbue(std::locale::classic());
     output << std::setprecision(17)
            << "{\n  \"schema_version\": \"" << kSchemaVersion << "\",\n  \"application\": \"HumTrace\",\n  \"application_version\": ";
     write_string(output, report.application_version.empty() ? std::string(kVersion) : report.application_version);

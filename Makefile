@@ -3,7 +3,7 @@ CXXFLAGS ?= -std=c++20 -O2 -Wall -Wextra -Wpedantic -Wconversion -Werror
 CPPFLAGS ?= -Iinclude
 BUILD_DIR ?= build
 PYTHON ?= python3
-CORE_SOURCES = src/spectrum.cpp src/wav.cpp src/report.cpp src/sha256.cpp src/analysis.cpp src/compare.cpp src/tracks.cpp src/psd.cpp
+CORE_SOURCES = src/spectrum.cpp src/wav.cpp src/report.cpp src/sha256.cpp src/analysis.cpp src/compare.cpp src/tracks.cpp src/psd.cpp src/display.cpp
 CORE_HEADERS = $(wildcard include/humtrace/*.hpp) src/fft.hpp
 
 .PHONY: all test clean
@@ -33,16 +33,20 @@ $(BUILD_DIR)/test_tracks: src/spectrum.cpp src/tracks.cpp tests/test_tracks.cpp 
 $(BUILD_DIR)/test_core: $(CORE_SOURCES) tests/test_core.cpp $(CORE_HEADERS) | $(BUILD_DIR)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(CORE_SOURCES) tests/test_core.cpp -o $@
 
+$(BUILD_DIR)/test_display: $(CORE_SOURCES) tests/test_display.cpp $(CORE_HEADERS) | $(BUILD_DIR)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(CORE_SOURCES) tests/test_display.cpp -o $@
+
 $(BUILD_DIR)/fuzz_wav: $(CORE_SOURCES) tests/fuzz_wav.cpp $(CORE_HEADERS) | $(BUILD_DIR)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(CORE_SOURCES) tests/fuzz_wav.cpp -o $@
 
-test: $(BUILD_DIR)/fuzz_wav $(BUILD_DIR)/humtrace $(BUILD_DIR)/test_core $(BUILD_DIR)/test_spectrum $(BUILD_DIR)/test_wav $(BUILD_DIR)/test_report $(BUILD_DIR)/test_tracks $(BUILD_DIR)/test_psd
+test: $(BUILD_DIR)/fuzz_wav $(BUILD_DIR)/humtrace $(BUILD_DIR)/test_core $(BUILD_DIR)/test_spectrum $(BUILD_DIR)/test_wav $(BUILD_DIR)/test_report $(BUILD_DIR)/test_tracks $(BUILD_DIR)/test_psd $(BUILD_DIR)/test_display
 	$(BUILD_DIR)/test_spectrum
 	$(BUILD_DIR)/test_wav
 	$(BUILD_DIR)/test_report
 	$(BUILD_DIR)/test_tracks
 	$(BUILD_DIR)/test_psd
 	$(BUILD_DIR)/test_core
+	$(BUILD_DIR)/test_display
 	$(BUILD_DIR)/fuzz_wav
 	$(PYTHON) tests/test_cli.py $(BUILD_DIR)/humtrace
 

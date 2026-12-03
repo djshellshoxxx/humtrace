@@ -29,6 +29,10 @@ struct AnalysisOptions {
     std::size_t psd_hop_size{0};
     // Hard cap on retained (frame x channel) results, bounding report memory.
     std::size_t max_result_frames{200000};
+    // Optional cached waveform/spectrogram, built from the same decoded samples.
+    // Presentation only; these products do not change exported measurements.
+    bool build_display{false};
+    DisplaySettings display;
     // Optional; polled between frames. Setting it true stops analysis.
     const std::atomic<bool>* cancel{nullptr};
     // Optional; called with a fraction in [0,1] roughly once per window.

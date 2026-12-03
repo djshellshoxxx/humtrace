@@ -61,6 +61,77 @@ std::string pcm16_multiple_data_chunks_wav() {
 void require(bool condition, const char* message) {
     if (!condition) { std::cerr << "FAIL: " << message << '\n'; std::exit(1); }
 }
+
+std::string riff_with_body(const std::string& body) {
+    std::string bytes("RIFF");
+    u32(bytes, static_cast<std::uint32_t>(body.size() + 4));
+    bytes += "WAVE";
+    return bytes + body;
+}
+
+void rejects_with_message(const std::string& bytes, const char* expected, const char* message) {
+    std::istringstream stream(bytes, std::ios::binary);
+    try { (void)humtrace::decode_wav(stream); }
+    catch (const std::runtime_error& error) {
+        require(std::string(error.what()).find(expected) != std::string::npos, message);
+        return;
+    }
+    require(false, message);
+}
+
+void rejects_duplicate_format_chunks() {
+    const auto fixture = pcm16_wav();
+    const auto format = fixture.substr(12, 24);
+    const auto data = fixture.substr(36);
+    auto different_rate = format;
+    std::string rate; u32(rate, 16000); u32(rate, 32000);
+    different_rate.replace(12, rate.size(), rate);
+    for (const auto& duplicate : {format, different_rate}) {
+        rejects_with_message(riff_with_body(format + duplicate + data), "more than one format chunk",
+                             "duplicate format before data must be rejected");
+        rejects_with_message(riff_with_body(format + data + duplicate), "more than one format chunk",
+                             "later format cannot reinterpret earlier audio samples");
+    }
+}
+
+std::string wav_with_chunks(std::size_t chunk_count, const char* extra_tag) {
+    const auto fixture = pcm16_wav();
+    std::string body = fixture.substr(12, 24);
+    // Count the format and final sample data chunks, too. Zero-length chunks
+    // maximize retained metadata or scan work without a large audio payload.
+    body.reserve(body.size() + (chunk_count - 2) * 8 + 12);
+    for (std::size_t i = 2; i < chunk_count; ++i) {
+        tag(body, extra_tag);
+        u32(body, 0);
+    }
+    body += fixture.substr(36);
+    return riff_with_body(body);
+}
+
+void bounds_chunk_index_and_scan_without_changing_samples() {
+    constexpr std::size_t chunk_limit = 1000000;
+    {
+        std::istringstream stream(wav_with_chunks(chunk_limit, "data"), std::ios::binary);
+        humtrace::WavStreamReader reader(stream);
+        require(reader.metadata().frame_count == 2, "empty data chunks do not fabricate frames");
+        const auto samples = reader.read_frames(2);
+        require(samples.size() == 2 && samples[0] == 0.5 && samples[1] == -1.0,
+                "the chunk limit still decodes legitimate multichunk samples exactly");
+    }
+    rejects_with_message(wav_with_chunks(chunk_limit + 1, "data"), "too many chunks",
+                         "data chunk metadata has a bounded index");
+    rejects_with_message(wav_with_chunks(chunk_limit + 1, "JUNK"), "too many chunks",
+                         "unknown chunk enumeration has a bounded scan");
+}
+
+void retains_strict_padding_and_chunk_header_validation() {
+    auto missing_pad = pcm24_wav().substr(12);
+    missing_pad.pop_back();
+    rejects_with_message(riff_with_body(missing_pad), "missing WAVE chunk padding",
+                         "odd final audio chunk still requires padding");
+    rejects_with_message(riff_with_body(pcm16_wav().substr(12) + "tail"), "truncated WAVE chunk header",
+                         "short trailing chunk header remains invalid");
+}
 void decodes_pcm16_metadata_and_samples() {
     std::istringstream stream(pcm16_wav(), std::ios::binary);
     const auto audio = humtrace::decode_wav(stream);
@@ -124,5 +195,8 @@ int main() {
     decodes_ieee_float32_samples();
     streaming_reader_returns_bounded_frame_batches();
     streaming_reader_continues_across_data_chunks();
+    rejects_duplicate_format_chunks();
+    bounds_chunk_index_and_scan_without_changing_samples();
+    retains_strict_padding_and_chunk_header_validation();
     std::cout << "All WAV tests passed.\n";
 }

@@ -11,7 +11,9 @@
 #include <QLabel>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QTableWidget>
+#include <QTabWidget>
 #include <QThread>
 #include <QVBoxLayout>
 #include <cmath>
@@ -58,6 +60,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     cancelButton_ = new QPushButton(tr("&Cancel"));
     exportButton_ = new QPushButton(tr("&Export JSON…"));
     channelBox_ = new QComboBox; channelBox_->setAccessibleName(tr("Channel"));
+    channelBox_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
     for (auto* w : {static_cast<QWidget*>(openButton_), static_cast<QWidget*>(cancelButton_),
                     static_cast<QWidget*>(exportButton_)}) bar->addWidget(w);
     bar->addWidget(new QLabel(tr("Channel:"))); bar->addWidget(channelBox_); bar->addStretch();
@@ -79,16 +82,29 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 
     progress_ = new QProgressBar; progress_->setRange(0, 100); progress_->setAccessibleName(tr("Analysis progress"));
     summary_ = new QLabel(tr("Open a WAV file to begin. Results are measurements, not source attribution."));
+    summary_->setTextFormat(Qt::PlainText);
     summary_->setWordWrap(true); summary_->setAccessibleName(tr("Summary"));
     root->addWidget(progress_); root->addWidget(summary_);
 
     timeline_ = new TimelineWidget; spectrum_ = new SpectrumWidget;
-    root->addWidget(timeline_); root->addWidget(spectrum_);
+    auto* spectrumPage = new QWidget;
+    auto* spectrumLayout = new QVBoxLayout(spectrumPage);
+    spectrumLayout->addWidget(timeline_); spectrumLayout->addWidget(spectrum_);
+    waveform_ = new WaveformWidget; waveform_->setObjectName(QStringLiteral("waveformView"));
+    spectrogram_ = new SpectrogramWidget; spectrogram_->setObjectName(QStringLiteral("spectrogramView"));
+    auto* views = new QTabWidget; views->setObjectName(QStringLiteral("analysisViews"));
+    views->setAccessibleName(tr("Analysis views"));
+    views->addTab(spectrumPage, tr("&Spectrum"));
+    views->addTab(waveform_, tr("&Waveform"));
+    views->addTab(spectrogram_, tr("Spectro&gram"));
+    root->addWidget(views);
 
     table_ = new QTableWidget(0, 7);
     table_->setHorizontalHeaderLabels({tr("Time (s)"), tr("Peak (Hz)"), tr("Peak (dBFS)"),
                                        tr("50 Hz supported"), tr("60 Hz supported"),
-                                       tr("Best 50 Hz prominence (dB)"), tr("Best 60 Hz prominence (dB)")});
+                                       tr("50 Hz prom. (dB)"), tr("60 Hz prom. (dB)")});
+    table_->horizontalHeaderItem(5)->setToolTip(tr("Best local prominence among the supported 50 Hz harmonics (dB)"));
+    table_->horizontalHeaderItem(6)->setToolTip(tr("Best local prominence among the supported 60 Hz harmonics (dB)"));
     table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     table_->setSelectionBehavior(QAbstractItemView::SelectRows);
     table_->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -103,6 +119,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     connect(exportButton_, &QPushButton::clicked, this, &MainWindow::exportReport);
     connect(channelBox_, &QComboBox::currentIndexChanged, this, &MainWindow::selectChannel);
     connect(timeline_, &TimelineWidget::frameClicked, this, &MainWindow::selectFrame);
+    connect(spectrogram_, &SpectrogramWidget::frameClicked, this, &MainWindow::selectFrame);
     connect(table_, &QTableWidget::currentCellChanged, this, [this](int row) { if (row >= 0) selectFrame(row); });
     setBusy(false);
 }
@@ -131,12 +148,12 @@ void MainWindow::chooseFile() {
 
 void MainWindow::openFile(const QString& path) {
     if (running_) return;
-    path_ = path;
     cancel_ = false;
     humtrace::AnalysisOptions options;
     options.frame_size_samples = static_cast<std::size_t>(frameSizeBox_->currentData().toInt());
     options.support_threshold_dbfs = thresholdSpin_->value();
     options.minimum_prominence_db = prominenceSpin_->value();
+    options.build_display = true;
     options.cancel = &cancel_;
     auto* worker = new Worker(path, options);
     auto* thread = new QThread(this);
@@ -148,6 +165,9 @@ void MainWindow::openFile(const QString& path) {
     connect(worker, &Worker::done, this, [this, worker, thread, generation](bool ok, const QString& message) {
         if (generation == generation_ && ok) report_ = std::move(worker->result);
         thread->quit();
+        // Analysis is finished; join the event-loop shutdown before onDone can
+        // enable another open or let a completion observer destroy this window.
+        thread->wait();
         onDone(ok, message);
     }, Qt::QueuedConnection);
     connect(thread, &QThread::finished, worker, &QObject::deleteLater);
@@ -175,7 +195,7 @@ void MainWindow::onDone(bool ok, const QString& message) {
     for (const auto& c : report_->channel_results) channelBox_->addItem(tr("Channel %1").arg(c.channel_number));
     channelBox_->blockSignals(false);
     QString text = tr("%1 — %2 Hz, %3 channel(s), %4 s, SHA-256 %5. Measurements only; they do not identify a source.")
-        .arg(path_).arg(report_->sample_rate_hz).arg(report_->channels)
+        .arg(QString::fromStdString(report_->input_path)).arg(report_->sample_rate_hz).arg(report_->channels)
         .arg(report_->duration_seconds, 0, 'f', 2).arg(QString::fromStdString(report_->input_sha256));
     for (const auto& w : report_->warnings) text += tr(" Warning: %1.").arg(QString::fromStdString(w));
     summary_->setText(text);
@@ -185,13 +205,16 @@ void MainWindow::onDone(bool ok, const QString& message) {
 }
 
 void MainWindow::selectChannel(int index) {
-    if (!report_ || index < 0) return;
+    if (!report_ || index < 0 || index >= static_cast<int>(report_->channel_results.size())) return;
     timeline_->setReport(report_.get(), index);
+    waveform_->setReport(report_.get(), index);
+    spectrogram_->setReport(report_.get(), index);
     populateTable();
-    if (table_->rowCount() > 0) table_->selectRow(0);
+    if (table_->rowCount() > 0) selectFrame(0);
 }
 
 void MainWindow::populateTable() {
+    const QSignalBlocker block(table_);
     const auto& frames = report_->channel_results[static_cast<std::size_t>(channelBox_->currentIndex())].frames;
     table_->setRowCount(static_cast<int>(frames.size()));
     auto best = [](const humtrace::HarmonicCandidate& c) {
@@ -215,13 +238,19 @@ void MainWindow::populateTable() {
 void MainWindow::selectFrame(int frame) {
     if (!report_) return;
     const int channel = channelBox_->currentIndex();
+    if (channel < 0 || channel >= static_cast<int>(report_->channel_results.size())) return;
     const auto& frames = report_->channel_results[static_cast<std::size_t>(channel)].frames;
     if (frame < 0 || frame >= static_cast<int>(frames.size())) return;
     timeline_->setSelectedFrame(frame);
-    if (table_->currentRow() != frame) table_->selectRow(frame);
+    waveform_->setSelectedFrame(frame);
+    spectrogram_->setSelectedFrame(frame);
+    if (table_->currentRow() != frame) {
+        const QSignalBlocker block(table_);
+        table_->selectRow(frame);
+    }
     try {
         spectrum_->setSpectrum(humtrace::load_frame_spectrum(
-            path_.toStdString(), report_->channel_results[static_cast<std::size_t>(channel)].channel_number,
+            report_->input_path, report_->channel_results[static_cast<std::size_t>(channel)].channel_number,
             frames[static_cast<std::size_t>(frame)].start_sample, report_->frame_size_samples));
     } catch (const std::exception& e) {
         summary_->setText(tr("Could not load frame spectrum: %1").arg(e.what()));
@@ -231,7 +260,7 @@ void MainWindow::selectFrame(int frame) {
 bool MainWindow::exportJson(const QString& path) {
     if (!report_) return false;
     try {
-        humtrace::write_file_safely(path.toStdString(), humtrace::serialize_report_json(*report_), path_.toStdString());
+        humtrace::write_file_safely(path.toStdString(), humtrace::serialize_report_json(*report_), report_->input_path);
         return true;
     } catch (const std::exception& e) {
         summary_->setText(tr("Export failed: %1").arg(e.what()));
