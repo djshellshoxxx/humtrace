@@ -55,13 +55,14 @@ jobs:
         run: ctest --test-dir build --parallel 4 --output-on-failure --output-junit junit.xml
       - uses: actions/upload-artifact@v4
         with: { name: sanitizer-junit, path: build/junit.xml }
-  # Slow platform: only on main, manual dispatch.
+  # Run the Windows gate on PRs too: platform regressions must be caught before merge.
   windows-cli:
-    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     defaults:
       run:
         shell: msys2 {0}
+    env:
+      QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 1 }
@@ -69,8 +70,25 @@ jobs:
         with:
           msystem: UCRT64
           update: true
-          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-python make
-      - name: Build and test CLI
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-qt6-base
+            make
+      - name: Strict CLI build and test
         run: make test
+      - name: Configure CLI and Qt GUI
+        run: cmake -S . -B build-gui -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - name: Build CLI and Qt GUI
+        run: cmake --build build-gui --parallel 4
+      - name: Test CLI and Qt GUI
+        run: ctest --test-dir build-gui --parallel 4 --output-on-failure --output-junit junit.xml
       - uses: actions/upload-artifact@v4
-        with: { name: windows-cli, path: build/humtrace.exe }
+        with:
+          name: windows-cli-and-gui
+          path: |
+            build/humtrace.exe
+            build-gui/humtrace-gui.exe
+            build-gui/junit.xml

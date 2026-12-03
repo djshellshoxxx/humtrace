@@ -93,7 +93,27 @@ def check_invalid_file_fails(executable: pathlib.Path, directory: pathlib.Path) 
 
 
 def run(executable, *args):
-    return subprocess.run([str(executable), *map(str, args)], capture_output=True, text=True, check=False)
+    return subprocess.run([str(executable), *map(str, args)], capture_output=True, text=True, check=False, timeout=30)
+
+
+def check_numeric_options(executable: pathlib.Path, directory: pathlib.Path) -> None:
+    source = directory / "numeric-options.wav"
+    write_stereo_tones(source)
+    # Counts must not be silently truncated or wrap negative unsigned input.
+    for option in ("--frame-size", "--peaks-per-frame", "--track-max-gap-frames",
+                   "--track-min-frames", "--psd-segment-size", "--psd-hop-size"):
+        for value in ("4096.5", "-18446744073709551615", "18446744073709551616",
+                      "nan", "inf", "", " 4", "+4", "4junk"):
+            result = run(executable, source, option, value, "--no-progress")
+            assert result.returncode == 1 and option in result.stderr, (option, value, result)
+    # Reject non-finite measurements during parsing, before opening the input.
+    for option in ("--threshold", "--prominence", "--track-tolerance-hz"):
+        for value in ("nan", "inf", "-inf", "1e9999"):
+            result = run(executable, directory / "missing.wav", option, value, "--no-progress")
+            assert result.returncode == 1 and option in result.stderr, (option, value, result)
+    for value in ("0", "4096"):
+        result = run(executable, source, "--frame-size", value, "--no-progress")
+        assert result.returncode == 0, result
 
 
 def check_safety_and_options(executable: pathlib.Path, directory: pathlib.Path) -> None:
@@ -139,6 +159,7 @@ def main() -> None:
         directory = pathlib.Path(temporary)
         check_stereo_report(executable, directory)
         check_invalid_file_fails(executable, directory)
+        check_numeric_options(executable, directory)
         check_safety_and_options(executable, directory)
     print("All CLI integration tests passed.")
 

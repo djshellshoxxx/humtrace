@@ -3,6 +3,7 @@
 #pragma once
 
 #include "humtrace/analysis.hpp"
+#include "display_widgets.hpp"
 #include "timeline_widget.hpp"
 
 #include <QMainWindow>
@@ -42,7 +43,6 @@ private slots:
 private:
     void setBusy(bool busy);
     void populateTable();
-    QString path_;
     std::unique_ptr<humtrace::AnalysisReport> report_;
     std::atomic<bool> cancel_{false};
     bool running_{false};
@@ -57,4 +57,6 @@ private:
     QTableWidget* table_;
     TimelineWidget* timeline_;
     SpectrumWidget* spectrum_;
+    WaveformWidget* waveform_;
+    SpectrogramWidget* spectrogram_;
 };

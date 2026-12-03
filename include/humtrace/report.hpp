@@ -1,5 +1,6 @@
 #pragma once
 
+#include "humtrace/display.hpp"
 #include "humtrace/psd.hpp"
 #include "humtrace/spectrum.hpp"
 #include "humtrace/tracks.hpp"
@@ -42,6 +43,8 @@ struct AnalysisReport {
     // Absent when no Welch PSD was computed for this report.
     std::optional<WelchSettings> welch_psd;
     PsdNoiseFloorSettings psd_noise_floor;
+    // Presentation-only products; intentionally excluded from the JSON schema.
+    std::vector<ChannelDisplay> display;
 };
 
 [[nodiscard]] std::string serialize_report_json(const AnalysisReport& report);

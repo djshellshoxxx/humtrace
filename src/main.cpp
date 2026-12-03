@@ -4,6 +4,7 @@
 #include "humtrace/version.hpp"
 
 #include <atomic>
+#include <charconv>
 #include <cmath>
 #include <csignal>
 #include <cstdlib>
@@ -31,17 +32,16 @@ double parse_number(const std::string& text, const char* name) {
     std::size_t used = 0;
     double value = 0.0;
     try { value = std::stod(text, &used); } catch (const std::exception&) { used = 0; }
-    if (used != text.size() || used == 0)
+    if (used != text.size() || used == 0 || !std::isfinite(value))
         throw std::runtime_error(std::string("invalid number for ") + name);
     return value;
 }
 
 std::size_t parse_count(const std::string& text, const char* name, std::size_t minimum,
                         std::size_t maximum) {
-    std::size_t consumed = 0;
     unsigned long long value = 0;
-    try { value = std::stoull(text, &consumed); } catch (const std::exception&) { consumed = 0; }
-    if (consumed != text.size() || consumed == 0 || value < minimum || value > maximum)
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (error != std::errc{} || end != text.data() + text.size() || value < minimum || value > maximum)
         throw std::runtime_error(std::string(name) + " must be an integer from " +
                                  std::to_string(minimum) + " to " + std::to_string(maximum));
     return static_cast<std::size_t>(value);
@@ -67,9 +67,10 @@ Cli parse(int argc, char** argv) {
         else if (arg == "--compare") cli.compare = true;
         else if (arg == "--no-progress") cli.progress = false;
         else if (arg == "--frame-size") {
-            const auto v = parse_number(value("--frame-size"), "--frame-size");
-            if (v < 0 || v > 1e9) throw std::runtime_error("invalid frame size");
-            cli.options.frame_size_samples = static_cast<std::size_t>(v);
+            const auto v = parse_count(value("--frame-size"), "--frame-size", 0, 65536);
+            if (v != 0 && (v < 4 || (v & (v - 1)) != 0))
+                throw std::runtime_error("--frame-size must be 0 (automatic) or a power of two from 4 to 65536");
+            cli.options.frame_size_samples = v;
         } else if (arg == "--threshold") cli.options.support_threshold_dbfs = parse_number(value("--threshold"), "--threshold");
         else if (arg == "--prominence") cli.options.minimum_prominence_db = parse_number(value("--prominence"), "--prominence");
         else if (arg == "--psd-segment-size") {

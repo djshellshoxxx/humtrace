@@ -90,10 +90,17 @@ WavStreamReader::WavStreamReader(std::istream& input) : input_(&input) {
         riff_end < start + 12)
         throw std::runtime_error("truncated or invalid RIFF container");
 
+    // Bound both retained data-chunk metadata and scanning of unknown chunks.
+    // This deliberately permits highly fragmented files without allowing a
+    // RIFF container full of tiny chunks to consume unbounded parser resources.
+    constexpr std::size_t kMaxChunks = 1000000;
+    std::size_t chunk_count = 0;
     bool have_format = false;
     std::uint64_t total_data_bytes = 0;
     std::streamoff position = start + 12;
     while (position + 8 <= riff_end) {
+        if (++chunk_count > kMaxChunks)
+            throw std::runtime_error("WAVE file has too many chunks");
         input.clear();
         input.seekg(position);
         if (!input)
@@ -106,6 +113,8 @@ WavStreamReader::WavStreamReader(std::istream& input) : input_(&input) {
             throw std::runtime_error("truncated WAVE chunk");
 
         if (tag_is(chunk_header, "fmt ")) {
+            if (have_format)
+                throw std::runtime_error("WAVE file has more than one format chunk");
             if (length < 16)
                 throw std::runtime_error("invalid WAVE format chunk");
             std::array<char, 16> format{};
