@@ -7,7 +7,7 @@ Current status: **beta prerelease candidate (v0.1.0-beta.1)**; see SPEC_STATUS.m
 - [ ] Mono/stereo findings include verified frequency, level, time, harmonics, noise-floor/SNR evidence, and qualified explanation.
 - [ ] Spectrum, waveform, spectrogram, and finding timeline are implemented and visually checked.
 - [ ] Multi-file comparison is implemented and reproducible.
-- [x] Versioned JSON measurement export is extended with input hashes, provenance/build metadata, warnings, and schema compatibility tests.
+- [~] Versioned JSON measurement export is extended with input hashes, provenance/build metadata, warnings, and schema compatibility tests. Build metadata is limited to `application_version`; no build revision or decoder version is recorded.
 - [x] Invalid/unsupported input handling and source preservation are tested.
 - [x] Resampling, alignment, channel selection, and preprocessing are explicit and recorded; no silent transform occurs.
 - [ ] Keyboard-only inspection, screen-reader summaries/tables, focus visibility, contrast, and high-DPI layout pass on the packaged applications.

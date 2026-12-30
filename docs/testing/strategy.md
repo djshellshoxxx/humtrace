@@ -16,6 +16,10 @@
 - Rejection of non-WAVE input.
 - Report schema versioning, path escaping, non-finite JSON values, and measurement-field serialization.
 - End-to-end CLI analysis of independent stereo tones, rolling-window timestamps, JSON output parsing, and invalid-file errors.
+- Welch PSD (`tests/test_psd.cpp`): segment and hop accounting, tone-bin placement, 50/60 Hz prominence, one-shot versus chunked streaming equality, and rejection of invalid settings.
+- Peak tracks (`tests/test_tracks.cpp`): steady, two-tone and drifting tones, noise-only input, one-frame gap bridging, minimum persistence, rejection of out-of-order frames, and rejection of a non-finite tolerance.
+- Core (`tests/test_core.cpp`): SHA-256 vectors, progress and cancellation, invalid files and settings, and output safety (refuses to overwrite the input, keeps a `.bak` of an existing report, refuses a symlinked temp path).
+- WAV mutation fuzzing (`tests/fuzz_wav.cpp`): 600 mutated inputs, each decoded or rejected with a handled error.
 
 The CLI was manually run against generated mono 60/120 Hz, two-second frequency-change, and stereo 50/60 Hz fixtures. It reported the expected channel-specific components and timestamps. JSON output was parsed with Python's standard JSON parser and harmonic support counts were checked.
 
